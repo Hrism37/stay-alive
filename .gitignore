@@ -1,0 +1,15 @@
+# KeepData local build outputs / IDE
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local signing material — never commit
+keystore.properties
+*.jks
+*.keystore
