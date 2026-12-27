@@ -464,7 +464,7 @@ class KeepAliveManager(
     }
 
     private companion object {
-        const val COMMAND_TIMEOUT_MS = 15_000
+        const val COMMAND_TIMEOUT_MS = 15_000L
         const val MAX_OUTPUT_CHARS = 6_000
         const val SELF_LABEL = "常驻自身"
     }

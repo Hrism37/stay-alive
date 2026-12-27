@@ -125,23 +125,23 @@ object SelfGuardScriptBuilder {
             append("DONE=").append(q(donePath)).append('\n')
             append("SELF_PKG=").append(q(selfPackage)).append('\n')
             append("ACTIVITY=").append(q(activityName)).append('\n')
-            append("echo $$ > \"$PIDFILE\"\n")
-            append("while [ -f \"$ENABLE\" ]; do\n")
-            append("  date +%s > \"$HEARTBEAT\" 2>/dev/null || touch \"$HEARTBEAT\" 2>/dev/null\n")
-            append("  if ! pidof \"$SELF_PKG\" >/dev/null 2>&1; then\n")
+            append("echo \$\$ > \"\$PIDFILE\"\n")
+            append("while [ -f \"\$ENABLE\" ]; do\n")
+            append("  date +%s > \"\$HEARTBEAT\" 2>/dev/null || touch \"\$HEARTBEAT\" 2>/dev/null\n")
+            append("  if ! pidof \"\$SELF_PKG\" >/dev/null 2>&1; then\n")
             if (mode == KeepAliveMode.PERSISTENT) {
-                append("    am start -n \"$ACTIVITY\" >/dev/null 2>&1\n")
+                append("    am start -n \"\$ACTIVITY\" >/dev/null 2>&1\n")
                 append("    sleep 4\n")
             } else {
                 if (cleanup.isNotEmpty()) append(cleanup)
-                append("    printf 'done\\n' > \"$DONE\" 2>/dev/null\n")
-                append("    rm -f \"$ENABLE\" \"$PIDFILE\"\n")
+                append("    printf 'done\\n' > \"\$DONE\" 2>/dev/null\n")
+                append("    rm -f \"\$ENABLE\" \"\$PIDFILE\"\n")
                 append("    exit 0\n")
             }
             append("  fi\n")
             append("  sleep 2\n")
             append("done\n")
-            append("rm -f \"$PIDFILE\"\n")
+            append("rm -f \"\$PIDFILE\"\n")
         }
     }
 }

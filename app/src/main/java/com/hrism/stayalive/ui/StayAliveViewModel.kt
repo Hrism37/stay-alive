@@ -309,7 +309,7 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
             if (result.ok) {
                 sendSnackbar("已从首页移除「${appInfo.label}」，并取消常驻。")
             } else {
-                sendDialog("移除完成，但系统设置恢复未完成", result)
+                sendDialog("移除完成，但系统设置恢复未完成", combinedDetail(result), monospace = true)
             }
         }
     }
@@ -607,8 +607,8 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
     private companion object {
         const val PROCESS_POLL_MS = 2_000L
         const val GATEWAY_RETRY_MS = 5_000L
-        const val PROCESS_TIMEOUT_MS = 8_000
-        const val QUICK_TILE_TIMEOUT_MS = 10_000
+        const val PROCESS_TIMEOUT_MS = 8_000L
+        const val QUICK_TILE_TIMEOUT_MS = 10_000L
         const val RAW_OUTPUT_LIMIT = 6_000
     }
 }

@@ -1,0 +1,77 @@
+# 常驻 · StayAlive
+
+为荣耀平板 GT Pro 做的 Android 应用：用 Shizuku 给选中的应用开启系统级保活，并让「常驻」在需要时保护自己。
+
+> 非 root、仅通过 Shizuku 授权执行系统命令；不会绕过 Shizuku 授权，也不能保证在厂商强制清理下 100% 存活。请先读下方“限制”。
+
+## 能做什么
+
+- **首页**：展示已添加应用。当前有用户态进程 → 彩色图标；没有进程 → 黑白图标。每 2 秒刷新。
+- **应用库**：读取可启动应用（图标、名称、包名、UID），支持搜索；点击加入首页。
+- **开启保活**：点彩色图标，图标外圈出现绿色圆角框并提示；随后通过 Shizuku 执行：
+  - `cmd appops set <pkg> RUN_ANY_IN_BACKGROUND allow`
+  - `dumpsys deviceidle whitelist +<pkg>`
+  - 必要时 `cmd activity set-standby-bucket <pkg> active`
+- **恢复原值**：开启前记录 appops / Doze 白名单 / standby bucket；点绿色外框取消时按原值恢复。恢复失败保留“待恢复”记录，重启后自动重试。
+- **未运行图标**：默认只弹 Snackbar 提示；可在设置里改为“直接打开应用”。
+- **长按移除**：从首页移除，并取消该应用的保活。
+- **自身保护**：保活期间给「常驻」自己也设置同样的系统级保护。
+- **保活模式（全局）**：临时开启（默认）/ 常驻开启，详见下一节。
+- **通知栏**：前台守护通知显示模式和应用数量，带「停止保活」按钮；点击后停止自身守护、停止自身保活、取消全部应用并恢复系统设置。
+- **快捷设置磁贴**：在系统快捷设置中点击磁贴可打开「常驻」首页。
+- **Shizuku 状态**：未安装 / 未运行 / 未授权 / 已连接都有横幅与处理入口；失败会展示命令和原始输出。
+
+## 保活模式
+
+| 模式 | 正常保活时 | 本应用被划掉 | 本应用进程被系统杀掉 |
+| --- | --- | --- | --- |
+| 临时开启（默认） | 保护自身与目标，前台服务看守 | 立即停止全部保活并恢复系统设置 | 外部 shell 守护恢复所有记录的系统设置，留标记后退出；下次打开「常驻」清掉陈旧记录 |
+| 常驻开启 | 保护自身与目标，前台服务看守 | 尝试 `am start` 拉回自身并继续看守 | 外部 shell 守护尝试拉回自身，重叠看守继续 |
+
+- 模式是**全局**设置，作用于全部保活目标；切换后守护在数秒内同步。
+- 两种模式都只在“还有保活目标”时保护自身；没有目标时停止自身保护。
+- 点击通知栏「停止保活」始终是“停止全部并恢复”。
+
+## 使用步骤
+
+1. 安装并启动 [Shizuku](https://shizuku.rikka.app/)（无线调试或 ADB 方式启动），并授权「常驻」。
+2. 打开「常驻」，点右上角 `+` 进入应用库，添加要保活的应用。
+3. 暂时不用保活时点通知栏的「停止保活」，或在首页点绿色外框逐个取消。长时间不使用时，不建议把系统“强行停止”用在「常驻」上。
+
+首次开启保活时 Android 13+ 会请求通知权限；拒绝后前台服务通知可能不显示，但保活功能仍会尽量运行。请在系统设置中允许「常驻」通知。
+
+## 依赖与权限
+
+- Android 8.0+（`minSdk 26`），编译/目标 SDK 37。
+- Shizuku（`dev.rikka.shizuku:api:13.1.5` + `provider`）。
+- `QUERY_ALL_PACKAGES`：应用库列表；`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS`：守护通知；`WAKE_LOCK`：可选深度守护。
+- 不申请网络权限；没有账号、服务器和遥测数据。
+
+## 限制（请先看）
+
+- 需要 Shizuku 正在运行且授权有效；Shizuku 重启后可能要重新授权。
+- 系统设置里“强行停止”应用会清掉任务、撤销临时授权并使后台限制重新生效；不要对「常驻」强行停止。
+- 厂商省电、自启动和后台管理可能拦截外部守护脚本、后台启动 Activity 或前台服务；荣耀/华为设备请把「常驻」加入自启动与电池优化白名单，并在多任务中尝试锁定。不同系统版本行为不同，不能保证 100% 存活。
+- 自动拉起依赖 `am start` 和 Shizuku shell，用户当前正在使用其他应用时可能只把「常驻」带到后台或受到后台启动限制；行为以设备实测为准。
+- 编译版本 1.0.0 的核心逻辑有 JVM 单元测试和云端编译；真机 Shizuku 交互仍需按 `docs/TESTING.md` 在设备上逐项确认。
+
+## 云构建与下载
+
+所有构建在 GitHub Actions 完成，不在手机本地编译：
+
+- 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)，推送 `main` 或手动触发。
+- Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（release 签名）。
+- 构建产物：Actions 的 `app-debug` / `app-release` / `stayalive-apks` artifacts，以及本仓库 Releases 中的 APK（如已发布）。
+- 本地构建说明见 [`docs/BUILD.md`](docs/BUILD.md)。
+
+## 开发
+
+- 架构与状态机：[`docs/DESIGN.md`](docs/DESIGN.md)
+- 测试清单：[`docs/TESTING.md`](docs/TESTING.md)
+- 待办与完成状态：[`PLAN.md`](PLAN.md)
+
+## 致谢与许可
+
+- 设计思路与系统命令参考 [NoMoreBackground](https://github.com/adil192/no_more_background)（GPL-3.0，作者 adil192）。本项目为其 Android 原生/Kotlin 方向的独立实现，并新增了常驻/临时模式与自身守护。
+- Shizuku API 由 [RikkaW](https://github.com/RikkaApps/Shizuku-API) 提供。
+- 本项目以 **GNU GPL v3.0** 发布，见 [`LICENSE`](LICENSE)。Copyright © 2026 Hrism37。

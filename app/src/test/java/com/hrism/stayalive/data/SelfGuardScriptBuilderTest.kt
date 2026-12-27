@@ -45,15 +45,15 @@ class SelfGuardScriptBuilderTest {
         assertTrue(script.contains("cmd appops set com.hrism.stayalive RUN_ANY_IN_BACKGROUND allow"))
         assertTrue(script.contains("dumpsys deviceidle whitelist -com.example.game"))
         assertTrue(script.contains("cmd activity set-standby-bucket com.example.game frequent"))
-        assertTrue(script.contains("printf 'done\\n' > \"$DONE\""))
-        assertTrue(script.contains("rm -f \"$ENABLE\" \"$PIDFILE\""))
+        assertTrue(script.contains("printf 'done\\n' > \"\$DONE\""))
+        assertTrue(script.contains("rm -f \"\$ENABLE\" \"\$PIDFILE\""))
         assertFalse(script.contains("am start -n"))
     }
 
     @Test
     fun persistentModeRelaunchesSelfWithoutCleanup() {
         val script = build(KeepAliveMode.PERSISTENT)
-        assertTrue(script.contains("am start -n \"$ACTIVITY\""))
+        assertTrue(script.contains("am start -n \"\$ACTIVITY\""))
         assertFalse(script.contains("RUN_ANY_IN_BACKGROUND"))
         assertFalse(script.contains("printf 'done"))
     }

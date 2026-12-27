@@ -530,8 +530,8 @@ class KeepAliveService : Service() {
         private const val REQUEST_STOP = 43
         const val POLL_INTERVAL_MS = 5_000L
         private const val MISSES_BEFORE_LAUNCH = 2
-        private const val PROCESS_TIMEOUT_MS = 8_000
-        private const val LAUNCH_TIMEOUT_MS = 10_000
+        private const val PROCESS_TIMEOUT_MS = 8_000L
+        private const val LAUNCH_TIMEOUT_MS = 10_000L
         private const val LAUNCH_GRACE_MS = 5_000L
         private const val BASE_BACKOFF_MS = 5_000L
         private const val MAX_BACKOFF_MS = 60_000L
