@@ -19,6 +19,7 @@
 - **保活模式（全局）**：临时开启（默认）/ 常驻开启，详见下一节。
 - **通知栏**：前台守护通知显示模式和应用数量，带「停止保活」按钮；点击后停止自身守护、停止自身保活、取消全部应用并恢复系统设置。
 - **快捷设置磁贴**：在系统快捷设置中点击磁贴可打开「常驻」首页。
+- **验证状态**：v1.0.0 的 JVM 单元测试、debug/release 云端构建和 APK 签名校验已通过；真机 Shizuku 交互受当前环境无 ADB / Shizuku 限制尚未验证，清单见 `docs/TESTING.md`。
 - **Shizuku 状态**：未安装 / 未运行 / 未授权 / 已连接都有横幅与处理入口；失败会展示命令和原始输出。
 
 ## 保活模式
@@ -61,7 +62,7 @@
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)，推送 `main` 或手动触发。
 - Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（release 签名）。
-- 构建产物：Actions 的 `app-debug` / `app-release` / `stayalive-apks` artifacts，以及本仓库 Releases 中的 APK（如已发布）。
+- 构建产物：Actions 的 `app-debug` / `app-release` / `stayalive-apks` artifacts；v1.0.0 的签名包在 [Releases](https://github.com/Hrism37/stay-alive/releases/tag/v1.0.0)（`StayAlive-1.0.0-release.apk`，SHA-256 `cb89016dc4eaeb0204604e8d68b80179f54d7e35328685ab8eb5392b5a9d7fd6`）。
 - 本地构建说明见 [`docs/BUILD.md`](docs/BUILD.md)。
 
 ## 开发

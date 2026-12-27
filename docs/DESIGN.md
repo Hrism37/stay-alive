@@ -48,8 +48,8 @@
 1. 启动：`startForeground()` 显示通知（模式/数量/停止保活），获取可选 `PARTIAL_WAKE_LOCK`（仅 `deepGuard=true`）。
 2. 读取 `activeTargets()`；为空 → `stopSelfAndGuard()`：先 `selfGuard.stop()`，再取消自身保活，更新快照后停止服务。
 3. 否则：
-   - `manager.ensureSelfKeepAlive()` 给自身设置白名单等；
-   - `selfGuard.sync()` 启动/更新外部 shell 守护；
+   - 常驻模式：`manager.ensureSelfKeepAlive()` 给自身设置白名单等，`selfGuard.sync()` 启动/更新可拉回自身的外部守护；
+   - 临时模式：先 `manager.stopSelfKeepAlive()` 清理切换模式前可能残留的自身保护，`selfGuard.sync()` 只启动清理守护，不给自身设置保护、不拉回自身；
    - 读取 UID 进程集合；
    - 对每个目标连续 2 次看不到则用 `am start` 拉起，失败/退避：5s → 最大 60s，最多 5 级；
    - 通知和 `WatchdogStatus` 更新。
@@ -77,9 +77,9 @@
 
 ### 并发与竞态
 
-- `KeepAliveService` 内多数状态更新在 `Dispatchers.Main.immediate` + 同一 Service 的协程作用域内；`KeepAliveStore` 读写 `@Synchronized`。
+- `KeepAliveService` 在单一协程作用域内串行运行守护循环与停止任务；`KeepAliveStore` 读写使用 `@Synchronized`，快照通过 StateFlow 更新。
 - `stopJob` 存在时阻止新的停止任务；循环退出后 `performStopAll` 才恢复，避免一边 loop 一边 stop。
-- 临时模式外部守护与应用内 `onTaskRemoved` 都可能执行清理：两者都是幂等的“设置回原值”，不依赖顺序；清理后 enable 被删，另一路最多重复写入相同值。
+- 临时模式外部清理守护与应用内 `onTaskRemoved` 都可能执行清理：两者都是幂等的“设置回原值”，不依赖顺序；清理后 enable 被删，另一路最多重复写入相同值。清理守护不拉回自身。
 - 若模式在外部守护执行清理时被切换，`signature` 变化会让下一轮前台服务重启外部守护；极小窗口内仍可能按旧模式清理一次，这是当前实现的已知限制。
 
 ## 界面

@@ -31,8 +31,9 @@ JVM 单元测试（`app/src/test`）：
 
 ## 当前验证结果
 
-- [x] JVM 单元测试与云端 debug/release 构建（以 GitHub Actions 日志为准；若失败以日志修到通过）
-- [ ] 真机 Shizuku 手测（见上；需在 Android 设备上完成）
+- [x] JVM 单元测试与云端 debug/release 构建通过：GitHub Actions run [52037291674](https://github.com/Hrism37/stay-alive/actions/runs/52037291674)，结果 success（`Run unit tests`、`Assemble debug APK`、`Assemble release APK`、上传 artifacts 全部成功）
+- [x] release APK 签名校验：`apksigner verify --verbose --print-certs` 通过（APK Signature Scheme v2；证书 CN=Hrism37, O=StayAlive, C=CN）；SHA-256 `cb89016dc4eaeb0204604e8d68b80179f54d7e35328685ab8eb5392b5a9d7fd6`
+- [ ] 真机 Shizuku 手测（见上；当前 proot 环境没有 adb、无法访问 Android `/system/bin/cmd`，也没有 Shizuku 授权，无法执行安装与真机交互）
 - [ ] 厂商后台限制（荣耀/华为）多轮划掉、灭屏、开机自启动实机验证
 
 > 未完成的手测项目不要当作已验证；README 与发布说明里如实标注。
