@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Shizuku 网关 | `app/src/main/java/com/hrism/stayalive/shell/` | 绑定 Shizuku 提供的 `UserService`，执行 shell，管理未安装/未运行/未授权/已连接状态 |
 | 数据 | `app/src/main/java/com/hrism/stayalive/data/` | 应用列表、进程 UID 解析、保活记录/设置、保活命令与校验、外部守护脚本 |
-| 守护服务 | `app/src/main/java/com/hrism/stayalive/service/KeepAliveService.kt` | 前台服务；5 秒循环检测、拉起失败目标、启用自身保护与外部守护、通知 |
+| 守护服务 | `app/src/main/java/com/hrism/stayalive/service/KeepAliveService.kt` | 前台服务；5 秒循环检测、拉起失败目标、常驻模式启用自身保护与外部守护、临时模式启用清理守护、通知 |
 | 运行时 | `service/WatchdogRuntime.kt` | 启动/停止服务；有任意记录就保证服务会执行收尾 |
 | 界面 | `ui/` | Compose Material 3：首页网格、应用库、设置、Shizuku 横幅、Snackbar 和错误对话框 |
 | 入口 | `MainActivity.kt`、`service/QuickTileService.kt` | 单 Activity 界面与快捷设置磁贴 |
@@ -54,7 +54,7 @@
    - 对每个目标连续 2 次看不到则用 `am start` 拉起，失败/退避：5s → 最大 60s，最多 5 级；
    - 通知和 `WatchdogStatus` 更新。
 4. `onTaskRemoved()`：
-   - 临时模式：`requestStopAll("临时模式：任务被划掉…")`；
+   - 临时模式：`requestStopAll("临时模式：任务被划掉…")`；清理守护只恢复系统设置，不拉回自身；
    - 常驻模式且有目标：`am start` 自身 + `selfGuard.sync()`；无目标：只同步外部守护（随后循环会停止）。
 5. 通知动作 `ACTION_STOP_ALL`：`requestStopAll("通知栏「停止保活」")`，先停外部守护，再恢复全部，最后停止服务。
 

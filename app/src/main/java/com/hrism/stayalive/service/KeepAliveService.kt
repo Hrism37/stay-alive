@@ -218,33 +218,62 @@ class KeepAliveService : Service() {
 
                 var lastFailure: String? = null
 
-                // 1. 每个目标存在期间，都先给「常驻」自己设置系统级保护。
-                val selfResult = manager.ensureSelfKeepAlive()
-                if (!selfResult.ok) {
-                    lastFailure = listOfNotNull(
-                        lastFailure,
-                        "自身保护失败：${selfResult.message}" +
-                            if (selfResult.detail.isNotBlank()) {
-                                "\n${selfResult.detail.trim()}"
-                            } else {
-                                ""
-                            },
-                    ).joinToString("\n")
-                }
-                val selfActive = app.keepAliveStore.activeSelf() != null
+                val mode = app.settingsStore.keepAliveMode
+                val selfActive: Boolean
+                val guardActive: Boolean
 
-                // 2. 同步外部 shell 守护（常驻=拉回自己，临时=清理并退出）。
-                val guardResult = selfGuard.sync()
-                val guardError = if (!guardResult.ok) {
-                    "自身守护失败：${guardResult.message}" +
-                        if (guardResult.detail.isNotBlank()) "\n${guardResult.detail.trim()}" else ""
+                if (mode == KeepAliveMode.PERSISTENT) {
+                    // 1. 常驻模式：给「常驻」自己设置系统级保护。
+                    val selfResult = manager.ensureSelfKeepAlive()
+                    if (!selfResult.ok) {
+                        lastFailure = listOfNotNull(
+                            lastFailure,
+                            "自身保护失败：${selfResult.message}" +
+                                if (selfResult.detail.isNotBlank()) {
+                                    "\n${selfResult.detail.trim()}"
+                                } else {
+                                    ""
+                                },
+                        ).joinToString("\n")
+                    }
+                    selfActive = app.keepAliveStore.activeSelf() != null
+
+                    // 2. 同步外部 shell 守护：自身消失时拉回自己，稍后服务继续拉起目标。
+                    val guardResult = selfGuard.sync()
+                    if (!guardResult.ok) {
+                        lastFailure = listOfNotNull(
+                            lastFailure,
+                            "自身守护失败：${guardResult.message}" +
+                                if (guardResult.detail.isNotBlank()) {
+                                    "\n${guardResult.detail.trim()}"
+                                } else {
+                                    ""
+                                },
+                        ).joinToString("\n")
+                    }
+                    guardActive = guardResult.ok
                 } else {
-                    null
+                    // 临时模式不给自己加任何系统级保护。外部守护仅做清理：
+                    // 自身进程消失时它恢复全部目标/自身的系统设置并退出，不会拉回自己。
+                    val converted = runCatching { manager.stopSelfKeepAlive() }.getOrNull()
+                    if (converted != null && !converted.ok) {
+                        lastFailure = listOfNotNull(lastFailure, converted.message).joinToString("\n")
+                    }
+                    val guardResult = selfGuard.sync()
+                    if (!guardResult.ok) {
+                        lastFailure = listOfNotNull(
+                            lastFailure,
+                            "清理守护失败：${guardResult.message}" +
+                                if (guardResult.detail.isNotBlank()) {
+                                    "\n${guardResult.detail.trim()}"
+                                } else {
+                                    ""
+                                },
+                        ).joinToString("\n")
+                    }
+                    guardActive = guardResult.ok
+                    selfActive = false
                 }
-                if (guardError != null) {
-                    lastFailure = listOfNotNull(lastFailure, guardError).joinToString("\n")
-                }
-                val guardActive = guardResult.ok
 
                 // 3. 检查目标应用的进程。
                 val processRead = readProcessUids()
@@ -438,9 +467,8 @@ class KeepAliveService : Service() {
                     wakeLock = this
                 }
             }
-            if (!lock.isHeld) {
-                lock.acquire(WAKE_LOCK_TIMEOUT_MS)
-            }
+            // 非引用计数锁；每轮重新获取会把超时往后顺延，避免两分钟到期后出现空档。
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
         } else {
             releaseWakeLock()
         }

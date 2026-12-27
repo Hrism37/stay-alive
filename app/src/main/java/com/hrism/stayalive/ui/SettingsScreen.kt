@@ -85,7 +85,7 @@ fun SettingsScreen(
                 ) {
                     KeepAliveModeRow(
                         title = "临时开启",
-                        description = "被从最近任务划掉或进程被杀时，停止全部保活，并恢复本应用与目标应用的系统设置；下次手动打开才重新开始。",
+                        description = "不保护自身。被从最近任务划掉或进程被杀时，停止全部保活并恢复系统设置；若进程是被系统直接杀掉，仅做清理的外部守护会完成恢复后退出，不会拉回自身。",
                         selected = state.keepAliveMode == KeepAliveMode.TEMPORARY,
                         onClick = { onSetKeepAliveMode(KeepAliveMode.TEMPORARY) },
                     )
@@ -97,7 +97,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "当前为${if (state.keepAliveMode == KeepAliveMode.PERSISTENT) "常驻开启" else "临时开启"}。模式是全局设置，切换后作用于全部保活目标；运行中的守护会在数秒内同步。两种模式仅在「本应用被划掉之后怎么办」这一点上不同，保活期间都会为本应用设置同样的系统级保护。",
+                    text = "当前为${if (state.keepAliveMode == KeepAliveMode.PERSISTENT) "常驻开启" else "临时开启"}。模式是全局设置，切换后作用于全部保活目标；运行中的守护会在数秒内同步。两种模式都只守护已开启的应用；临时开启不给自己加系统级保护，且不会拉回自身；常驻开启会保护自身并在被划掉后拉回。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -173,7 +173,7 @@ fun SettingsScreen(
                         "• 长按首页图标：从首页移除，同时取消常驻。\n" +
                         "• 添加应用：点首页右上角「+」，从应用库选择。\n" +
                         "• 保活期间通知栏会出现常驻通知；点「停止保活」会停止全部目标，并恢复本应用和目标的系统设置。\n" +
-                        "• 临时开启：本应用被划掉或进程被杀后，停止全部保活并清理；常驻开启：被划掉后会尝试拉回本应用继续看守。",
+                        "• 临时开启：本应用被划掉或进程被杀后，停止全部保活并清理，不拉回自身；常驻开启：被划掉后会尝试拉回本应用继续看守。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -187,7 +187,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = "本应用在非 root 设备上通过 Shizuku 使用系统级 appops、Doze 白名单和 standby bucket，并以前台服务看守已开启常驻的应用；它也会给「常驻」自己设置同样的保护，并启动一个外部 shell 守护来处理常驻/临时模式。没有 Shizuku 时，只能使用应用库、首页展示与「未运行图标直接打开」开关。\n\n" +
+                    text = "本应用在非 root 设备上通过 Shizuku 使用系统级 appops、Doze 白名单和 standby bucket，并以前台服务看守已开启的应用。常驻开启时，它也会给「常驻」自己设置同样的保护，并启动一个外部 shell 守护在自身消失时拉回；临时开启时不保护自身，外部守护只负责进程被杀后的清理。没有 Shizuku 时，只能使用应用库、首页展示与「未运行图标直接打开」开关。\n\n" +
                         "系统级保活会受到厂商省电策略、Android 版本和系统限制影响，无法保证 100% 不被清理。\n\n" +
                         "本应用以 GPL-3.0 许可证发布。命令行与产品思路参考了 NoMoreBackground。",
                     style = MaterialTheme.typography.bodySmall,
