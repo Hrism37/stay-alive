@@ -384,8 +384,8 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * 切换保活模式。两种模式都为「常驻」自己设置系统级保护；区别只在于本应用被划掉/进程被杀后，
-     * 是拉回自己继续看守（常驻），还是停止全部保活并恢复系统设置（临时）。
+     * 切换保活模式。常驻模式给「常驻」自己也设置系统级保护，被划掉/进程被杀后拉回自己继续看守；
+     * 临时模式不保护自身，被划掉后停止全部保活并恢复系统设置。
      * 前台守护每轮都会读取设置并同步外部 shell 守护，切换后数秒内生效。
      */
     fun setKeepAliveMode(mode: KeepAliveMode) {
