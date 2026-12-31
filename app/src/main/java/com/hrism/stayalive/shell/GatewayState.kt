@@ -21,3 +21,9 @@ data class ShellResult(
 ) {
     val ok: Boolean get() = exitCode == 0 && !timedOut
 }
+
+data class VirtualDisplayResult(
+    val ok: Boolean,
+    val displayId: Int = -1,
+    val message: String = "",
+)

@@ -11,13 +11,16 @@ import java.util.concurrent.TimeUnit
  */
 @Keep
 class ShellService @Keep constructor(
-    @Suppress("UNUSED_PARAMETER") context: Context?
+    context: Context?
 ) : IShellService.Stub() {
 
     @Keep
     constructor() : this(null)
 
+    private val virtualDisplayHost by lazy { VirtualDisplayHost(context) }
+
     override fun destroy() {
+        runCatching { virtualDisplayHost.releaseAll() }
         System.exit(0)
     }
 
@@ -66,6 +69,40 @@ class ShellService @Keep constructor(
         bundle.putString(KEY_STDERR, stderr.toString())
         bundle.putBoolean(KEY_TIMED_OUT, !finished)
         return bundle
+    }
+
+    override fun createVirtualDisplay(
+        packageName: String,
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+    ): Bundle = virtualDisplayHost.createVirtualDisplay(
+        packageName = packageName,
+        name = name,
+        width = width,
+        height = height,
+        dpi = dpi,
+    )
+
+    override fun launchOnVirtualDisplay(
+        packageName: String,
+        displayId: Int,
+        component: String,
+        timeoutSeconds: Int,
+    ): Bundle = virtualDisplayHost.launchOnVirtualDisplay(
+        packageName = packageName,
+        displayId = displayId,
+        component = component,
+        timeoutSeconds = timeoutSeconds,
+    )
+
+    override fun releaseVirtualDisplay(packageName: String) {
+        virtualDisplayHost.releaseVirtualDisplay(packageName)
+    }
+
+    override fun releaseVirtualDisplays() {
+        virtualDisplayHost.releaseAll()
     }
 
     companion object {

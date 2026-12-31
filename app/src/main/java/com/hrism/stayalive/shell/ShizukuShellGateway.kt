@@ -51,7 +51,7 @@ class ShizukuShellGateway(private val context: Context) {
         )
             .daemon(false)
             .processNameSuffix("shell")
-            .version(1)
+            .version(2)
             .debuggable(
                 (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
             )
@@ -64,6 +64,7 @@ class ShizukuShellGateway(private val context: Context) {
 
     /** ViewModel 清理时调用：取消内部协程并解绑 UserService。 */
     fun close() {
+        runCatching { service?.releaseVirtualDisplays() }
         scope.cancel()
         activeConnection?.let { connection ->
             runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
@@ -118,6 +119,90 @@ class ShizukuShellGateway(private val context: Context) {
                 ShellResult(-1, "", lastError.orEmpty(), false)
             }
         }
+
+    /**
+     * 实验性虚拟屏：为某个目标包创建（或复用）隐藏 VirtualDisplay。
+     * 失败时返回 ok=false，调用方必须回退到普通 am start。
+     */
+    suspend fun createVirtualDisplay(
+        packageName: String,
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+    ): VirtualDisplayResult = withContext(Dispatchers.IO) {
+        val svc = ensureService()
+            ?: return@withContext VirtualDisplayResult(false, message = describingFailure())
+        try {
+            val bundle = svc.createVirtualDisplay(packageName, name, width, height, dpi)
+            VirtualDisplayResult(
+                ok = bundle.getBoolean(VirtualDisplayProtocol.KEY_OK, false),
+                displayId = bundle.getInt(VirtualDisplayProtocol.KEY_DISPLAY_ID, -1),
+                message = bundle.getString(VirtualDisplayProtocol.KEY_MESSAGE).orEmpty(),
+            )
+        } catch (t: Throwable) {
+            service = null
+            lastError = "创建虚拟屏通道异常: ${t.javaClass.simpleName}: ${t.message}"
+            VirtualDisplayResult(false, message = lastError.orEmpty())
+        }
+    }
+
+    suspend fun launchOnVirtualDisplay(
+        packageName: String,
+        displayId: Int,
+        component: String,
+        timeoutMs: Long = DEFAULT_EXEC_TIMEOUT_MS,
+    ): ShellResult = withContext(Dispatchers.IO) {
+        val svc = ensureService()
+            ?: return@withContext ShellResult(-1, "", describingFailure(), false)
+        try {
+            val seconds = ((timeoutMs + 999) / 1000).toInt().coerceIn(1, 30)
+            val bundle = svc.launchOnVirtualDisplay(packageName, displayId, component, seconds)
+            val exitCode = bundle.getInt(VirtualDisplayProtocol.KEY_EXIT_CODE, -1)
+            val stdout = bundle.getString(VirtualDisplayProtocol.KEY_STDOUT).orEmpty()
+            val stderr = bundle.getString(VirtualDisplayProtocol.KEY_STDERR).orEmpty()
+            val timedOut = bundle.getBoolean(VirtualDisplayProtocol.KEY_TIMED_OUT, false)
+            if (!VirtualDisplayProtocol.isLaunchAccepted(exitCode, timedOut, stdout, stderr)) {
+                ShellResult(
+                    exitCode = -1,
+                    stdout = stdout,
+                    stderr = buildString {
+                        append(stderr)
+                        if (stderr.isNotBlank() && stdout.isNotBlank()) append("\n")
+                        append(stdout)
+                    }.ifBlank { "虚拟屏启动被系统拒绝" },
+                    timedOut = timedOut,
+                )
+            } else {
+                ShellResult(exitCode, stdout, stderr, timedOut)
+            }
+        } catch (t: Throwable) {
+            service = null
+            lastError = "虚拟屏启动通道异常: ${t.javaClass.simpleName}: ${t.message}"
+            ShellResult(-1, "", lastError.orEmpty(), false)
+        }
+    }
+
+    suspend fun releaseVirtualDisplay(packageName: String) {
+        withContext(Dispatchers.IO) {
+            val svc = service ?: return@withContext
+            runCatching { svc.releaseVirtualDisplay(packageName) }
+                .onFailure { lastError = "释放虚拟屏失败: ${it.javaClass.simpleName}: ${it.message}" }
+        }
+    }
+
+    suspend fun releaseVirtualDisplays() {
+        withContext(Dispatchers.IO) {
+            val svc = service ?: return@withContext
+            runCatching { svc.releaseVirtualDisplays() }
+                .onFailure { lastError = "释放全部虚拟屏失败: ${it.javaClass.simpleName}: ${it.message}" }
+        }
+    }
+
+    /** 服务停止时使用，不阻塞主线程。 */
+    fun releaseVirtualDisplaysAsync() {
+        scope.launch { releaseVirtualDisplays() }
+    }
 
     private suspend fun ensureService(
         timeoutMs: Long = BIND_TIMEOUT_MS

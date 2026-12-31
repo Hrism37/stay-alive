@@ -39,7 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.min
 
 /**
- * 前台守护服务：每 5 秒用 Shizuku 看进程，连续两次看不到目标应用时尝试用 am start 拉起。
+ * 前台守护服务：按设置的间隔（默认 5 秒）用 Shizuku 看进程，连续两次看不到目标应用时尝试用 am start 拉起。
  * 它不直接修改保活系统设置；那些值由 KeepAliveManager 在用户点击时一次性设置。
  * 同时负责自身保护（appops / Doze / standby）与外部 shell 守护的启动和模式同步：
  * - 常驻模式：自身被从最近任务划掉或进程被杀时，外部守护重新 am start 自己。
@@ -64,6 +64,16 @@ class KeepAliveService : Service() {
     }
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationText: String? = null
+    @Volatile
+    private var virtualDisplaysActive = false
+    @Volatile
+    private var virtualRetryAtElapsed = 0L
+    private val virtualPackages = mutableSetOf<String>()
+
+    private data class LaunchOutcome(
+        val result: ShellResult,
+        val viaVirtualDisplay: Boolean,
+    )
 
     private data class AppGuardState(
         val misses: Int = 0,
@@ -153,6 +163,7 @@ class KeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        if (virtualDisplaysActive) app.gateway.releaseVirtualDisplaysAsync()
         loopJob?.cancel()
         stopJob?.cancel()
         scope.cancel()
@@ -173,6 +184,7 @@ class KeepAliveService : Service() {
 
     /** 通知栏「停止保活」/ 临时模式任务被划掉：先撤掉外部守护，再恢复所有系统设置。 */
     private suspend fun performStopAll(reason: String) {
+        releaseVirtualDisplaysQuietly()
         // 先删除外部守护的 enable 标志并结束其进程，避免恢复期间被拉回或再次清理。
         val guardResult = runCatching { selfGuard.stop() }.getOrNull()
         val result = runCatching { manager.stopAll() }.getOrElse { error ->
@@ -229,6 +241,18 @@ class KeepAliveService : Service() {
                 )
                 val activePackages = activeRecords.mapTo(mutableSetOf()) { it.packageName }
                 guardStates.keys.retainAll(activePackages)
+                if (!app.settingsStore.virtualDisplayGuard && virtualDisplaysActive) {
+                    releaseVirtualDisplaysQuietly()
+                } else if (virtualDisplaysActive) {
+                    val removed = virtualPackages - activePackages
+                    if (removed.isNotEmpty()) {
+                        for (packageName in removed) {
+                            runCatching { app.gateway.releaseVirtualDisplay(packageName) }
+                        }
+                        virtualPackages.removeAll(removed)
+                        if (virtualPackages.isEmpty()) virtualDisplaysActive = false
+                    }
+                }
 
                 var lastFailure: String? = null
 
@@ -354,14 +378,18 @@ class KeepAliveService : Service() {
                     }
 
                     val launch = launchApp(packageName)
-                    if (launch.ok) {
+                    if (launch.result.ok) {
                         launchedSomething = true
                         guardStates[packageName] = AppGuardState(
                             nextAttemptAt = now + LAUNCH_GRACE_MS,
                         )
                         app.watchdogStatus.update {
                             it.copy(
-                                lastEvent = "已自动拉起「${record.label}」",
+                                lastEvent = if (launch.viaVirtualDisplay) {
+                                    "已通过隐藏虚拟屏拉起「${record.label}」"
+                                } else {
+                                    "已自动拉起「${record.label}」"
+                                },
                                 updatedAtMillis = System.currentTimeMillis(),
                             )
                         }
@@ -369,7 +397,7 @@ class KeepAliveService : Service() {
                         val failures = min(state.failures + 1, MAX_FAILURE_LEVEL)
                         val backoff = backoffMillis(failures)
                         launchFailure = "自动拉起「${record.label}」失败：" +
-                            shortFailure(launch) + "；${backoff / 1000} 秒后重试"
+                            shortFailure(launch.result) + "；${backoff / 1000} 秒后重试"
                         guardStates[packageName] = AppGuardState(
                             misses = 0,
                             failures = failures,
@@ -470,17 +498,73 @@ class KeepAliveService : Service() {
         return ProcessRead.Success(uids)
     }
 
-    private suspend fun launchApp(packageName: String): ShellResult {
+    private suspend fun launchApp(packageName: String): LaunchOutcome {
         val pm = applicationContext.packageManager
         val launchIntent = pm.getLaunchIntentForPackage(packageName)
         val component = launchIntent?.component
-            ?: return ShellResult(-1, "", "没有可启动的 Launcher Activity", false)
+            ?: return LaunchOutcome(
+                ShellResult(-1, "", "没有可启动的 Launcher Activity", false),
+                viaVirtualDisplay = false,
+            )
+
+        if (app.settingsStore.virtualDisplayGuard &&
+            SystemClock.elapsedRealtime() >= virtualRetryAtElapsed
+        ) {
+            val virtualResult = tryLaunchOnVirtualDisplay(packageName, component.flattenToString())
+            if (virtualResult.ok) {
+                virtualDisplaysActive = true
+                virtualPackages.add(packageName)
+                return LaunchOutcome(virtualResult, viaVirtualDisplay = true)
+            }
+            virtualRetryAtElapsed = SystemClock.elapsedRealtime() + VIRTUAL_RETRY_BACKOFF_MS
+            runCatching { app.gateway.releaseVirtualDisplay(packageName) }
+            virtualPackages.remove(packageName)
+            if (virtualPackages.isEmpty()) virtualDisplaysActive = false
+        }
+
         val command = "am start -n ${component.flattenToString()}"
-        return runCatching {
+        val result = runCatching {
             app.gateway.exec(command, LAUNCH_TIMEOUT_MS)
         }.getOrElse { error ->
             ShellResult(-1, "", "执行异常 ${error.javaClass.simpleName}: ${error.message}", false)
         }
+        return LaunchOutcome(result, viaVirtualDisplay = false)
+    }
+
+    private suspend fun tryLaunchOnVirtualDisplay(
+        packageName: String,
+        component: String,
+    ): ShellResult {
+        val created = app.gateway.createVirtualDisplay(
+            packageName = packageName,
+            name = "StayAlive-$packageName",
+            width = VIRTUAL_DISPLAY_WIDTH,
+            height = VIRTUAL_DISPLAY_HEIGHT,
+            dpi = VIRTUAL_DISPLAY_DPI,
+        )
+        if (!created.ok || created.displayId <= 0) {
+            return ShellResult(
+                -1,
+                "",
+                created.message.ifBlank { "创建虚拟屏失败" },
+                false,
+            )
+        }
+        return app.gateway.launchOnVirtualDisplay(
+            packageName = packageName,
+            displayId = created.displayId,
+            component = component,
+            timeoutMs = VIRTUAL_LAUNCH_TIMEOUT_MS,
+        )
+    }
+
+    private suspend fun releaseVirtualDisplaysQuietly() {
+        if (virtualDisplaysActive || virtualPackages.isNotEmpty()) {
+            runCatching { app.gateway.releaseVirtualDisplays() }
+        }
+        virtualDisplaysActive = false
+        virtualPackages.clear()
+        virtualRetryAtElapsed = 0L
     }
 
     private fun uidForPackage(packageName: String): Int? = runCatching {
@@ -500,7 +584,7 @@ class KeepAliveService : Service() {
                 }
             }
             // 非引用计数锁；每轮重新获取会把超时往后顺延，避免两分钟到期后出现空档。
-            lock.acquire(WatchdogPolicy.wakeLockTimeoutMillis(intervalMs / 1000L))
+            lock.acquire(WatchdogPolicy.wakeLockTimeoutMillis((intervalMs / 1000L).toInt()))
         } else {
             releaseWakeLock()
         }
@@ -596,6 +680,11 @@ class KeepAliveService : Service() {
         private const val REQUEST_STOP = 43
         private const val PROCESS_TIMEOUT_MS = 8_000L
         private const val LAUNCH_TIMEOUT_MS = 10_000L
+        private const val VIRTUAL_LAUNCH_TIMEOUT_MS = 10_000L
+        private const val VIRTUAL_DISPLAY_WIDTH = 720
+        private const val VIRTUAL_DISPLAY_HEIGHT = 1280
+        private const val VIRTUAL_DISPLAY_DPI = 320
+        private const val VIRTUAL_RETRY_BACKOFF_MS = 5 * 60 * 1000L
         private const val LAUNCH_GRACE_MS = 5_000L
         private const val BASE_BACKOFF_MS = 5_000L
         private const val MAX_BACKOFF_MS = 60_000L
