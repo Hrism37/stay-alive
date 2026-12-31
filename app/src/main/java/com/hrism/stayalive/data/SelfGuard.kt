@@ -60,7 +60,8 @@ object GuardFiles {
 
     fun isFreshHeartbeat(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
         val file = heartbeat(context) ?: return false
-        return file.exists() && nowMillis - file.lastModified() <= HEARTBEAT_STALE_MS
+        return file.exists() &&
+            WatchdogPolicy.isGuardHeartbeatFresh(file.lastModified(), nowMillis)
     }
 
     fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"

@@ -18,6 +18,8 @@ data class KeepAliveRecord(
     val originalStandbyBucket: Int,
     val active: Boolean,
     val restorePending: Boolean,
+    /** 进程消失后是否允许看门狗自动拉起；关闭时保留保活记录、绿框和系统设置。 */
+    val autoRelaunch: Boolean = true,
     /** 自身保活记录（用于给「常驻」自己设置白名单等），不计入目标应用数量。 */
     val isSelf: Boolean = false,
 )
@@ -56,6 +58,7 @@ class KeepAliveStore(context: Context) {
             .putInt(KEY_BUCKET + record.packageName, record.originalStandbyBucket)
             .putBoolean(KEY_ACTIVE + record.packageName, record.active)
             .putBoolean(KEY_PENDING + record.packageName, record.restorePending)
+            .putBoolean(KEY_AUTO_RELAUNCH + record.packageName, record.autoRelaunch)
             .putStringSet(KEY_INDEX, index)
             .commit()
     }
@@ -71,6 +74,7 @@ class KeepAliveStore(context: Context) {
             .remove(KEY_BUCKET + packageName)
             .remove(KEY_ACTIVE + packageName)
             .remove(KEY_PENDING + packageName)
+            .remove(KEY_AUTO_RELAUNCH + packageName)
             .remove(KEY_SELF + packageName)
             .putStringSet(KEY_INDEX, index)
             .commit()
@@ -107,6 +111,7 @@ class KeepAliveStore(context: Context) {
             originalStandbyBucket = prefs.getInt(KEY_BUCKET + packageName, -1),
             active = prefs.getBoolean(KEY_ACTIVE + packageName, false),
             restorePending = prefs.getBoolean(KEY_PENDING + packageName, false),
+            autoRelaunch = prefs.getBoolean(KEY_AUTO_RELAUNCH + packageName, true),
             isSelf = prefs.getBoolean(KEY_SELF + packageName, false),
         )
     }
@@ -120,6 +125,7 @@ class KeepAliveStore(context: Context) {
         const val KEY_BUCKET = "bucket."
         const val KEY_ACTIVE = "active."
         const val KEY_PENDING = "pending."
+        const val KEY_AUTO_RELAUNCH = "auto_launch."
         const val KEY_SELF = "self."
     }
 }
@@ -168,10 +174,38 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_MODE, value.storageName).apply()
         }
 
-    private companion object {
-        const val KEY_OPEN_STOPPED_DIRECTLY = "open_stopped_directly"
-        const val KEY_DEEP_GUARD = "deep_guard"
-        const val KEY_MODE = "keep_alive_mode"
+    /** 首页守护轮询间隔，单位秒；默认 5 秒，允许 2–300 秒。 */
+    var pollIntervalSeconds: Int
+        get() = prefs.getInt(KEY_POLL_INTERVAL, DEFAULT_POLL_INTERVAL_SECONDS).let {
+            if (isValidPollInterval(it)) it else DEFAULT_POLL_INTERVAL_SECONDS
+        }
+        set(value) {
+            prefs.edit().putInt(KEY_POLL_INTERVAL, clampPollInterval(value)).apply()
+        }
+
+    /** 实验性：尝试把未运行的目标拉起在隐藏 VirtualDisplay 上。默认关闭。 */
+    var virtualDisplayGuard: Boolean
+        get() = prefs.getBoolean(KEY_VIRTUAL_DISPLAY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_VIRTUAL_DISPLAY, value).apply()
+        }
+
+    companion object {
+        const val DEFAULT_POLL_INTERVAL_SECONDS = 5
+        const val MIN_POLL_INTERVAL_SECONDS = 2
+        const val MAX_POLL_INTERVAL_SECONDS = 300
+
+        fun isValidPollInterval(value: Int): Boolean =
+            value in MIN_POLL_INTERVAL_SECONDS..MAX_POLL_INTERVAL_SECONDS
+
+        fun clampPollInterval(value: Int): Int =
+            value.coerceIn(MIN_POLL_INTERVAL_SECONDS, MAX_POLL_INTERVAL_SECONDS)
+
+        private const val KEY_OPEN_STOPPED_DIRECTLY = "open_stopped_directly"
+        private const val KEY_DEEP_GUARD = "deep_guard"
+        private const val KEY_MODE = "keep_alive_mode"
+        private const val KEY_POLL_INTERVAL = "poll_interval_seconds"
+        private const val KEY_VIRTUAL_DISPLAY = "virtual_display_guard"
     }
 }
 

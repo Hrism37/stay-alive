@@ -14,6 +14,7 @@ import com.hrism.stayalive.data.KeepAliveMode
 import com.hrism.stayalive.data.KeepAliveResult
 import com.hrism.stayalive.data.LauncherApp
 import com.hrism.stayalive.data.ProcessParser
+import com.hrism.stayalive.data.SettingsStore
 import com.hrism.stayalive.data.WatchdogSnapshot
 import com.hrism.stayalive.service.QuickTileService
 import com.hrism.stayalive.service.WatchdogRuntime
@@ -45,11 +46,14 @@ data class UiState(
     val processError: String? = null,
     val processErrorDetail: String? = null,
     val keepAlivePackages: Set<String> = emptySet(),
+    val autoRelaunchPackages: Set<String> = emptySet(),
     val pendingRestores: List<com.hrism.stayalive.data.KeepAliveRecord> = emptyList(),
     val busyPackages: Set<String> = emptySet(),
     val openStoppedDirectly: Boolean = false,
     val deepGuard: Boolean = true,
     val keepAliveMode: KeepAliveMode = KeepAliveMode.TEMPORARY,
+    val pollIntervalSeconds: Int = SettingsStore.DEFAULT_POLL_INTERVAL_SECONDS,
+    val virtualDisplayGuard: Boolean = false,
     val watchdog: WatchdogSnapshot = WatchdogSnapshot(),
     val tileAdding: Boolean = false,
     val pendingRestoring: Boolean = false,
@@ -82,10 +86,15 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
             keepAlivePackages = initialRecords
                 .filter { it.active && !it.restorePending }
                 .mapTo(mutableSetOf()) { it.packageName },
+            autoRelaunchPackages = initialRecords
+                .filter { it.active && !it.restorePending && it.autoRelaunch }
+                .mapTo(mutableSetOf()) { it.packageName },
             pendingRestores = initialRecords.filter { it.restorePending },
             openStoppedDirectly = settingsStore.openStoppedDirectly,
             deepGuard = settingsStore.deepGuard,
             keepAliveMode = settingsStore.keepAliveMode,
+            pollIntervalSeconds = settingsStore.pollIntervalSeconds,
+            virtualDisplayGuard = settingsStore.virtualDisplayGuard,
             watchdog = app.watchdogStatus.snapshot.value,
         ),
     )
@@ -324,6 +333,56 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(deepGuard = enabled) }
     }
 
+    fun setPollIntervalSeconds(seconds: Int) {
+        if (!SettingsStore.isValidPollInterval(seconds)) {
+            sendSnackbar(
+                "轮询间隔必须在 ${SettingsStore.MIN_POLL_INTERVAL_SECONDS}–" +
+                    "${SettingsStore.MAX_POLL_INTERVAL_SECONDS} 秒之间。",
+            )
+            return
+        }
+        val previous = settingsStore.pollIntervalSeconds
+        settingsStore.pollIntervalSeconds = seconds
+        _uiState.update { it.copy(pollIntervalSeconds = seconds) }
+        if (previous == seconds) {
+            sendSnackbar("轮询间隔已经是 ${seconds} 秒。")
+            return
+        }
+        val wake = WatchdogRuntime.reschedule(app)
+        if (wake.isSuccess) {
+            sendSnackbar("轮询间隔已保存为 ${seconds} 秒，运行中的守护会立即采用新值。")
+        } else {
+            sendSnackbar("轮询间隔已保存为 ${seconds} 秒；守护当前未运行，下次启动时生效。")
+        }
+    }
+
+    fun setAutoRelaunch(packageName: String, enabled: Boolean) {
+        val record = keepAliveStore.get(packageName) ?: return
+        if (!record.active || record.restorePending) return
+        if (record.autoRelaunch == enabled) return
+        keepAliveStore.put(record.copy(autoRelaunch = enabled))
+        refreshKeepAliveState()
+        if (enabled) {
+            sendSnackbar("已开启「${record.label}」的自动拉起。")
+        } else {
+            sendSnackbar("已关闭「${record.label}」的自动拉起；保活记录、绿框和系统设置保留。")
+        }
+    }
+
+    fun setVirtualDisplayGuard(enabled: Boolean) {
+        if (_uiState.value.virtualDisplayGuard == enabled) return
+        settingsStore.virtualDisplayGuard = enabled
+        _uiState.update { it.copy(virtualDisplayGuard = enabled) }
+        WatchdogRuntime.reschedule(app)
+        sendSnackbar(
+            if (enabled) {
+                "虚拟屏实验已开启；下次需要拉起时会先尝试创建虚拟屏。"
+            } else {
+                "虚拟屏实验已关闭；后续恢复使用普通拉起。"
+            },
+        )
+    }
+
     /**
      * 切换保活模式。两种模式都为「常驻」自己设置系统级保护；区别只在于本应用被划掉/进程被杀后，
      * 是拉回自己继续看守（常驻），还是停止全部保活并恢复系统设置（临时）。
@@ -533,6 +592,11 @@ class StayAliveViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 keepAlivePackages = records
                     .filter { record -> record.active && !record.restorePending && !record.isSelf }
+                    .mapTo(mutableSetOf()) { record -> record.packageName },
+                autoRelaunchPackages = records
+                    .filter { record ->
+                        record.active && !record.restorePending && !record.isSelf && record.autoRelaunch
+                    }
                     .mapTo(mutableSetOf()) { record -> record.packageName },
                 pendingRestores = records.filter { record -> record.restorePending },
             )

@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,10 +25,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +41,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +56,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -72,11 +82,13 @@ fun HomeScreen(
     onBannerOpenShizuku: () -> Unit,
     onAddApps: () -> Unit,
     onRetryApps: () -> Unit,
+    onSetAutoRelaunch: (String, Boolean) -> Unit,
 ) {
     val resolvedPins = remember(state.pinned, appsByPackage) {
         state.pinned.mapNotNull { appsByPackage[it] }
     }
     var showProcessError by remember { mutableStateOf(false) }
+    var showAutoRelaunchDialog by remember { mutableStateOf(false) }
 
     if (showProcessError) {
         AlertDialog(
@@ -98,15 +110,28 @@ fun HomeScreen(
             },
         )
     }
+    if (showAutoRelaunchDialog) {
+        AutoRelaunchDialog(
+            apps = resolvedPins.filter { appInfo -> appInfo.packageName in state.keepAlivePackages },
+            autoRelaunchPackages = state.autoRelaunchPackages,
+            onToggle = onSetAutoRelaunch,
+            onDismiss = { showAutoRelaunchDialog = false },
+        )
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val horizontalPadding = when {
+            maxWidth < 600.dp -> 16.dp
+            maxWidth < 840.dp -> 24.dp
+            else -> 32.dp
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 96.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
+                start = horizontalPadding,
+                end = horizontalPadding,
+                top = 24.dp,
                 bottom = 120.dp,
             ),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -122,6 +147,20 @@ fun HomeScreen(
                     )
                     if (resolvedPins.isNotEmpty()) {
                         HomeHint()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "首页应用",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { showAutoRelaunchDialog = true }) {
+                                Text("自动拉起")
+                            }
+                        }
                     }
                     state.processError?.let { message ->
                         ProcessErrorCard(
@@ -142,6 +181,7 @@ fun HomeScreen(
                             appInfo = appInfo,
                             running = appInfo.uid in state.runningUids,
                             keepAlive = appInfo.packageName in state.keepAlivePackages,
+                            autoRelaunch = appInfo.packageName in state.autoRelaunchPackages,
                             busy = appInfo.packageName in state.busyPackages,
                             onClick = { onTileClick(appInfo) },
                             onLongClick = { onTileLongClick(appInfo) },
@@ -177,18 +217,26 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHint() {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top,
     ) {
+        Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
         Text(
             text = "彩色 = 运行中，灰白 = 未运行\n点彩色图标开启常驻 · 点绿框取消 · 长按移除",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 18.sp,
         )
     }
 }
@@ -199,7 +247,7 @@ private fun ProcessErrorCard(
     onShowDetails: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer,
     ) {
         Row(
@@ -349,20 +397,25 @@ private fun AppTile(
     appInfo: LauncherApp,
     running: Boolean,
     keepAlive: Boolean,
+    autoRelaunch: Boolean,
     busy: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
     val green = keepAliveGreen(dark)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = MaterialTheme.shapes.extraLarge
     val background = if (keepAlive) {
         green.copy(alpha = if (dark) 0.12f else 0.08f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val runningText = if (running) "运行中" else "未运行"
-    val keepText = if (keepAlive) "常驻已开启，点击取消" else "点击开启常驻"
+    val keepText = when {
+        !keepAlive -> "点击开启常驻"
+        autoRelaunch -> "常驻已开启，点击取消"
+        else -> "常驻已开启，自动拉起已关闭，点击取消"
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -388,6 +441,7 @@ private fun AppTile(
                     onLongClick = onLongClick,
                 )
                 .semantics {
+                    contentDescription = appInfo.label
                     stateDescription = "$runningText，$keepText"
                 },
             contentAlignment = Alignment.Center,
@@ -434,7 +488,7 @@ private fun AppTileIcon(
             contentDescription = null,
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(16.dp)),
+                .clip(MaterialTheme.shapes.large),
             colorFilter = if (grayscale) {
                 ColorFilter.colorMatrix(
                     ColorMatrix().apply { setToSaturation(0f) },
@@ -448,7 +502,7 @@ private fun AppTileIcon(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(MaterialTheme.shapes.large)
                 .background(
                     if (grayscale) colors.surfaceVariant else colors.primaryContainer,
                 ),
@@ -462,4 +516,79 @@ private fun AppTileIcon(
             )
         }
     }
+}
+
+@Composable
+private fun AutoRelaunchDialog(
+    apps: List<LauncherApp>,
+    autoRelaunchPackages: Set<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("自动拉起") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "逐个决定目标进程消失后是否自动拉起。关闭不会取消常驻：保活记录、绿框和系统设置都会保留，通知栏会显示已关闭的数量。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (apps.isEmpty()) {
+                    Text(
+                        text = "还没有开启常驻的首页应用。",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                apps.forEach { appInfo ->
+                    val checked = appInfo.packageName in autoRelaunchPackages
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .toggleable(
+                                value = checked,
+                                role = Role.Switch,
+                                onValueChange = { enabled ->
+                                    onToggle(appInfo.packageName, enabled)
+                                },
+                            )
+                            .semantics(mergeDescendants = true) {}
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = appInfo.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = if (checked) {
+                                    "进程消失后自动拉起"
+                                } else {
+                                    "已关闭自动拉起，保留常驻"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = checked,
+                            onCheckedChange = null,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("完成") }
+        },
+    )
 }

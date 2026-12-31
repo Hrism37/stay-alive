@@ -20,6 +20,19 @@ object WatchdogRuntime {
         appContext.stopService(Intent(appContext, KeepAliveService::class.java))
     }
 
+    /** 设置（例如轮询间隔）变化后打断服务当前等待，让新值立即生效。 */
+    fun reschedule(context: Context): Result<Unit> = runCatching {
+        val appContext = context.applicationContext
+        val app = appContext as? StayAliveApp ?: error("无法取得应用状态")
+        if (app.keepAliveStore.all().isEmpty()) return@runCatching
+        ContextCompat.startForegroundService(
+            appContext,
+            Intent(appContext, KeepAliveService::class.java).setAction(
+                KeepAliveService.ACTION_RESCHEDULE,
+            ),
+        )
+    }
+
     /**
      * 只要还有保活记录（活跃、自身保护、或待恢复），就确保前台守护运行，
      * 让它完成自身守护同步与清理；记录全部清空后才直接停止服务。

@@ -158,6 +158,7 @@ fun StayAliveRoot(viewModel: StayAliveViewModel) {
                     onBannerOpenShizuku = { openShizukuOrDownload(context) },
                     onAddApps = viewModel::openLibrary,
                     onRetryApps = viewModel::loadApps,
+                    onSetAutoRelaunch = viewModel::setAutoRelaunch,
                 )
 
                 AppScreen.LIBRARY -> LibraryScreen(
@@ -172,6 +173,8 @@ fun StayAliveRoot(viewModel: StayAliveViewModel) {
                     onSetOpenStoppedDirectly = viewModel::setOpenStoppedDirectly,
                     onSetDeepGuard = viewModel::setDeepGuard,
                     onSetKeepAliveMode = viewModel::setKeepAliveMode,
+                    onSetPollIntervalSeconds = viewModel::setPollIntervalSeconds,
+                    onSetVirtualDisplayGuard = viewModel::setVirtualDisplayGuard,
                     onAddQuickTile = viewModel::addQuickTile,
                     onRetryPending = viewModel::retryPending,
                     onBannerRecheck = viewModel::recheckGateway,

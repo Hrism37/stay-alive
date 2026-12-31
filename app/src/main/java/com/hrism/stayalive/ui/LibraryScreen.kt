@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,9 +17,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -53,23 +54,39 @@ fun LibraryScreen(
     }
     val pinned = remember(state.pinned) { state.pinned.toSet() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding(),
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
+        val horizontalPadding = when {
+            maxWidth < 600.dp -> 16.dp
+            maxWidth < 840.dp -> 24.dp
+            else -> 32.dp
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .imePadding(),
+        ) {
         OutlinedTextField(
             value = state.libraryQuery,
             onValueChange = onQueryChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 20.dp,
+                    bottom = 8.dp,
+                ),
             placeholder = { Text("搜索应用名称或包名") },
             leadingIcon = {
                 Icon(Icons.Default.Search, contentDescription = null)
             },
             singleLine = true,
-            shape = RoundedCornerShape(18.dp),
+            shape = MaterialTheme.shapes.medium,
         )
 
         when {
@@ -142,7 +159,12 @@ fun LibraryScreen(
             else -> {
                 Text(
                     text = "点应用即可加入首页。只读取图标、名称和包名。",
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(
+                        start = horizontalPadding + 4.dp,
+                        end = horizontalPadding + 4.dp,
+                        top = 2.dp,
+                        bottom = 6.dp,
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -166,11 +188,12 @@ fun LibraryScreen(
                             appInfo = appInfo,
                             pinned = appInfo.packageName in pinned,
                             onClick = { onPick(appInfo) },
-                        )
-                    }
-                }
+                )
             }
         }
+        }
+    }
+}
     }
 }
 
@@ -197,7 +220,7 @@ private fun LibraryRow(
     pinned: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MaterialTheme.shapes.large
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -258,7 +281,7 @@ private fun LibraryIcon(appInfo: LauncherApp) {
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(MaterialTheme.shapes.medium)
                 .background(colors.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {

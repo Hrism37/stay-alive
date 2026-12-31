@@ -21,6 +21,7 @@ import com.hrism.stayalive.data.KeepAliveRecord
 import com.hrism.stayalive.data.KeepAliveResult
 import com.hrism.stayalive.data.ProcessParser
 import com.hrism.stayalive.data.SelfGuard
+import com.hrism.stayalive.data.WatchdogPolicy
 import com.hrism.stayalive.data.WatchdogSnapshot
 import com.hrism.stayalive.shell.ShellResult
 import kotlinx.coroutines.CancellationException
@@ -29,10 +30,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.min
 
 /**
@@ -50,6 +53,7 @@ class KeepAliveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loopJob: Job? = null
     private var stopJob: Job? = null
+    private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
 
     private val guardStates = mutableMapOf<String, AppGuardState>()
     private val manager: KeepAliveManager by lazy {
@@ -95,6 +99,10 @@ class KeepAliveService : Service() {
         if (intent?.action == ACTION_STOP_ALL) {
             requestStopAll("通知栏「停止保活」")
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESCHEDULE) {
+            // 设置变化时立刻打断当前等待，让新的轮询间隔马上生效。
+            wakeChannel.trySend(Unit)
         }
 
         if (stopJob?.isActive != true && loopJob?.isActive != true) {
@@ -212,7 +220,13 @@ class KeepAliveService : Service() {
                     return
                 }
 
-                updateWakeLock(shouldHold = app.settingsStore.deepGuard)
+                val intervalMs = WatchdogPolicy.pollIntervalMillis(
+                    app.settingsStore.pollIntervalSeconds,
+                )
+                updateWakeLock(
+                    shouldHold = app.settingsStore.deepGuard,
+                    intervalMs = intervalMs,
+                )
                 val activePackages = activeRecords.mapTo(mutableSetOf()) { it.packageName }
                 guardStates.keys.retainAll(activePackages)
 
@@ -294,7 +308,7 @@ class KeepAliveService : Service() {
                             )
                         }
                         updateNotification(message)
-                        delay(POLL_INTERVAL_MS)
+                        waitForNextPoll(intervalMs)
                         continue
                     }
                     is ProcessRead.Success -> Unit
@@ -319,12 +333,22 @@ class KeepAliveService : Service() {
                         guardStates.remove(packageName)
                         continue
                     }
+                    if (!record.autoRelaunch) {
+                        // 关闭自动拉起时保留保活记录、绿框和系统设置，只跳过拉起。
+                        guardStates.remove(packageName)
+                        continue
+                    }
 
                     allRunning = false
                     val state = guardStates[packageName] ?: AppGuardState()
                     if (now < state.nextAttemptAt) continue
                     val misses = state.misses + 1
-                    if (misses < MISSES_BEFORE_LAUNCH) {
+                    if (!WatchdogPolicy.shouldLaunch(
+                            autoRelaunch = record.autoRelaunch,
+                            running = false,
+                            misses = misses,
+                        )
+                    ) {
                         guardStates[packageName] = state.copy(misses = misses)
                         continue
                     }
@@ -390,8 +414,16 @@ class KeepAliveService : Service() {
                 runCatching { updateNotification(message) }
             }
 
-            delay(POLL_INTERVAL_MS)
+            waitForNextPoll(intervalMsForCurrentLoop())
         }
+    }
+
+    private fun intervalMsForCurrentLoop(): Long = WatchdogPolicy.pollIntervalMillis(
+        app.settingsStore.pollIntervalSeconds,
+    )
+
+    private suspend fun waitForNextPoll(intervalMs: Long) {
+        withTimeoutOrNull(intervalMs) { wakeChannel.receive() }
     }
 
     /** 没有目标应用后：撤掉外部守护并恢复自身系统设置，然后停止服务。 */
@@ -455,7 +487,7 @@ class KeepAliveService : Service() {
         applicationContext.packageManager.getApplicationInfo(packageName, 0).uid
     }.getOrNull()
 
-    private fun updateWakeLock(shouldHold: Boolean) {
+    private fun updateWakeLock(shouldHold: Boolean, intervalMs: Long) {
         if (shouldHold) {
             val lock = wakeLock ?: run {
                 val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -468,7 +500,7 @@ class KeepAliveService : Service() {
                 }
             }
             // 非引用计数锁；每轮重新获取会把超时往后顺延，避免两分钟到期后出现空档。
-            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            lock.acquire(WatchdogPolicy.wakeLockTimeoutMillis(intervalMs / 1000L))
         } else {
             releaseWakeLock()
         }
@@ -482,9 +514,14 @@ class KeepAliveService : Service() {
         }
     }
 
-    private fun defaultNotificationText(): String = when (app.settingsStore.keepAliveMode) {
-        KeepAliveMode.TEMPORARY -> "临时模式 · 正在看守 ${app.keepAliveStore.activeTargets().size} 个应用"
-        KeepAliveMode.PERSISTENT -> "常驻模式 · 正在看守 ${app.keepAliveStore.activeTargets().size} 个应用"
+    private fun defaultNotificationText(): String {
+        val targets = app.keepAliveStore.activeTargets()
+        val disabled = targets.count { !it.autoRelaunch }
+        val suffix = if (disabled > 0) "（$disabled 个已关闭自动拉起）" else ""
+        return when (app.settingsStore.keepAliveMode) {
+            KeepAliveMode.TEMPORARY -> "临时模式 · 正在看守 ${targets.size} 个应用$suffix"
+            KeepAliveMode.PERSISTENT -> "常驻模式 · 正在看守 ${targets.size} 个应用$suffix"
+        }
     }
 
     private fun buildNotification(detail: String): Notification {
@@ -555,16 +592,14 @@ class KeepAliveService : Service() {
         const val CHANNEL_ID = "stay_alive_watchdog"
         const val NOTIFICATION_ID = 42
         const val ACTION_STOP_ALL = "com.hrism.stayalive.action.STOP_ALL"
+        const val ACTION_RESCHEDULE = "com.hrism.stayalive.action.RESCHEDULE"
         private const val REQUEST_STOP = 43
-        const val POLL_INTERVAL_MS = 5_000L
-        private const val MISSES_BEFORE_LAUNCH = 2
         private const val PROCESS_TIMEOUT_MS = 8_000L
         private const val LAUNCH_TIMEOUT_MS = 10_000L
         private const val LAUNCH_GRACE_MS = 5_000L
         private const val BASE_BACKOFF_MS = 5_000L
         private const val MAX_BACKOFF_MS = 60_000L
         private const val MAX_FAILURE_LEVEL = 5
-        private const val WAKE_LOCK_TIMEOUT_MS = 2 * 60 * 1000L
         private const val MAX_NOTIFICATION_OUTPUT = 120
 
         fun createChannel(context: Context) {
