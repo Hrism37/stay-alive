@@ -7,6 +7,8 @@ JVM 单元测试（`app/src/test`）：
 - `ProcessParserTest`：数字 UID 与 `u0_a123` 格式、去重、异常行。
 - `KeepAliveParsersTest`：appops 模式、Doze 白名单匹配、standby bucket 与恢复参数。
 - `SelfGuardScriptBuilderTest`：临时模式先恢复再退出；常驻模式拉回自身且不恢复；签名随模式和记录变化；已白名单应用不被误删。
+- `WatchdogPolicyTest`：轮询间隔 2–300 秒裁剪、唤醒锁超时、连续缺失计数、自动拉起开关与心跳新鲜度。
+- `VirtualDisplayProtocolTest`：`am start` 成功输出、非零退出码、退出码 0 但仍打印 Error/Permission Denial、超时。
 
 云构建中执行：`gradle :app:testDebugUnitTest`。也可本地用相同命令。
 
@@ -28,12 +30,16 @@ JVM 单元测试（`app/src/test`）：
 12. 强杀进程测试：用 `am force-stop com.hrism.stayalive`（明确会停止应用）观察外部守护是否尝试拉回；再验证临时模式清理。注意强停会撤销 Shizuku 授权，重启 Shizuku 授权后重试。
 13. 快捷设置磁贴：添加后点击能打开首页。
 14. 外观：深/浅色、平板横竖屏、字体放大后首页网格与设置页可读且不截断；TalkBack 能读出图标内容描述与选中状态。
+15. 检测间隔：设置改为 2 秒与 300 秒，确认通知/设置文案更新且守护循环按新间隔运行；2 秒检查下正常目标不误拉起。
+16. 自动拉起开关：对某目标关闭自动拉起，划掉目标后确认不会自动 `am start`；绿框和系统保活设置保留，手动点击仍按“直接打开”设置工作；重新开启后恢复自动拉起。
+17. 实验性虚拟屏：开启后确认自动拉起日志/提示为“已通过隐藏虚拟屏拉起”；检查目标 Activity 是否在隐藏屏上、主屏是否恢复正常；关闭开关或移除目标后确认虚拟屏释放；在失败设备上确认回退普通 `am start`，不整体保活失效。
 
 ## 当前验证结果
 
-- [x] JVM 单元测试与云端 debug/release 构建通过：GitHub Actions run [52037291674](https://github.com/Hrism37/stay-alive/actions/runs/52037291674)，结果 success（`Run unit tests`、`Assemble debug APK`、`Assemble release APK`、上传 artifacts 全部成功）
-- [x] release APK 签名校验：`apksigner verify --verbose --print-certs` 通过（APK Signature Scheme v2；证书 CN=Hrism37, O=StayAlive, C=CN）；SHA-256 `cb89016dc4eaeb0204604e8d68b80179f54d7e35328685ab8eb5392b5a9d7fd6`
+- [x] v1.1.0 JVM 单元测试与云端 debug/release 构建通过：GitHub Actions run [53015334290](https://github.com/Hrism37/stay-alive/actions/runs/53015334290)，结果 success（`Run unit tests`、`Assemble debug APK`、`Assemble release APK`、上传 artifacts 全部成功）
+- [x] v1.1.0 release APK 签名校验：`apksigner verify --verbose --print-certs` 通过（APK Signature Scheme v2；证书 CN=Hrism37, O=StayAlive, C=CN）；SHA-256 `c83ff27e8bcb7657dd05378fe4cb9ece483d3409e51764d22dad0ebfed789039`
 - [ ] 真机 Shizuku 手测（见上；当前 proot 环境没有 adb、无法访问 Android `/system/bin/cmd`，也没有 Shizuku 授权，无法执行安装与真机交互）
 - [ ] 厂商后台限制（荣耀/华为）多轮划掉、灭屏、开机自启动实机验证
+- [ ] 虚拟屏实验路径真机验证（隐藏 API 创建、显示、释放均未在设备上执行；云端编译通过不等于运行通过）
 
 > 未完成的手测项目不要当作已验证；README 与发布说明里如实标注。

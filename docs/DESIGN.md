@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Shizuku 网关 | `app/src/main/java/com/hrism/stayalive/shell/` | 绑定 Shizuku 提供的 `UserService`，执行 shell，管理未安装/未运行/未授权/已连接状态 |
 | 数据 | `app/src/main/java/com/hrism/stayalive/data/` | 应用列表、进程 UID 解析、保活记录/设置、保活命令与校验、外部守护脚本 |
-| 守护服务 | `app/src/main/java/com/hrism/stayalive/service/KeepAliveService.kt` | 前台服务；5 秒循环检测、拉起失败目标、常驻模式启用自身保护与外部守护、临时模式启用清理守护、通知 |
+| 守护服务 | `app/src/main/java/com/hrism/stayalive/service/KeepAliveService.kt` | 前台服务；按可配置间隔循环检测、拉起失败目标、常驻模式启用自身保护与外部守护、临时模式启用清理守护、通知 |
 | 运行时 | `service/WatchdogRuntime.kt` | 启动/停止服务；有任意记录就保证服务会执行收尾 |
 | 界面 | `ui/` | Compose Material 3：首页网格、应用库、设置、Shizuku 横幅、Snackbar 和错误对话框 |
 | 入口 | `MainActivity.kt`、`service/QuickTileService.kt` | 单 Activity 界面与快捷设置磁贴 |
@@ -18,7 +18,8 @@
   - `active=true` 且 `restorePending=false` 是“正在保活”。
   - 自身记录有 `isSelf=true`，不计入首页目标/通知数量，但参与外部守护清理。
   - `clear()` 只在临时模式外部守护留下 `stayalive_cleanup.done` 标记后、下次打开时调用。
-- `SettingsStore`：`open_stopped_directly`、`deep_guard`、`keep_alive_mode`（默认 `TEMPORARY`）。
+- `SettingsStore`：`open_stopped_directly`、`deep_guard`、`keep_alive_mode`（默认 `TEMPORARY`）、`poll_interval_seconds`（2–300，默认 5）、`virtual_display_guard`（默认关闭）。
+- `KeepAliveRecord` 新增 `autoRelaunch`（默认 true）：只控制持续未运行后是否自动拉起，不影响保活记录和系统级设置。
 - `WatchdogStatus`：应用内 StateFlow 快照（activeCount、mode、selfActive、guardActive、lastEvent、lastError），用于设置页状态和事件展示。
 
 ## 进程检测
@@ -43,15 +44,15 @@
 
 失败时保留 `restorePending=true`，前台服务下一轮或用户点“重试恢复”继续。`stopAll()` 优先逐个恢复目标与自身，Shizuku 不可用时把这些记录标为待恢复而非丢弃。
 
-## 前台守护循环（5 秒）
+## 前台守护循环（默认 5 秒，可配置 2–300 秒）
 
 1. 启动：`startForeground()` 显示通知（模式/数量/停止保活），获取可选 `PARTIAL_WAKE_LOCK`（仅 `deepGuard=true`）。
-2. 读取 `activeTargets()`；为空 → `stopSelfAndGuard()`：先 `selfGuard.stop()`，再取消自身保活，更新快照后停止服务。
+2. 读取 `activeTargets()`；为空 → `stopSelfAndGuard()`：先 `selfGuard.stop()`，再取消自身保活，更新快照后停止服务；若本服务持有虚拟屏，一并释放。
 3. 否则：
    - 常驻模式：`manager.ensureSelfKeepAlive()` 给自身设置白名单等，`selfGuard.sync()` 启动/更新可拉回自身的外部守护；
    - 临时模式：先 `manager.stopSelfKeepAlive()` 清理切换模式前可能残留的自身保护，`selfGuard.sync()` 只启动清理守护，不给自身设置保护、不拉回自身；
    - 读取 UID 进程集合；
-   - 对每个目标连续 2 次看不到则用 `am start` 拉起，失败/退避：5s → 最大 60s，最多 5 级；
+   - 对每个目标连续 2 次看不到则尝试拉起；`autoRelaunch=false` 的目标跳过本轮自动拉起；失败/退避：5s → 最大 60s，最多 5 级；
    - 通知和 `WatchdogStatus` 更新。
 4. `onTaskRemoved()`：
    - 临时模式：`requestStopAll("临时模式：任务被划掉…")`；清理守护只恢复系统设置，不拉回自身；
@@ -59,6 +60,15 @@
 5. 通知动作 `ACTION_STOP_ALL`：`requestStopAll("通知栏「停止保活」")`，先停外部守护，再恢复全部，最后停止服务。
 
 `WatchdogRuntime.sync()` 只按“存储中是否还有任何记录”决定启动/停止：只要还有 self 记录、活跃记录或 restorePending，服务就有机会执行收尾；不能因为目标刚取消就直接 `stopService`。
+
+## 实验性隐藏虚拟屏（默认关闭）
+
+- 入口：`SettingsScreen` 的“实验性 / 虚拟屏前台（VirtualDisplay）”；设置全局开关，默认关闭。
+- 自动拉起目标前，若开关打开且未处于退避期，`KeepAliveService.launchApp()` 先调用 `ShizukuShellGateway.createVirtualDisplay(packageName, name, 720, 1280, 320)`，再用 `launchOnVirtualDisplay()` 在隐藏屏上执行 `am start --display <id> --user 0 -n <component> -f 0x18000000`。
+- `VirtualDisplayHost` 运行在 shell uid 的 UserService 里，每个包一个隐藏 VirtualDisplay；通过反射调用隐藏 `IDisplayManager.createVirtualDisplay(VirtualDisplayConfig, IVirtualDisplayCallback, IMediaProjection, String)`，显式传包名 `com.android.shell`，与调用 uid 匹配。使用 `ImageReader` 消费帧，避免帧缓冲阻塞；尝试多组 VirtualDisplay flags，失败则返回错误。
+- 创建或启动失败时记录 5 分钟退避，释放该包虚拟屏并回退普通 `am start`；关闭开关、目标移除、全部停止或服务销毁时释放虚拟屏。
+- AIDL `IShellService` 升为 version 2 并新增 `createVirtualDisplay`、`launchOnVirtualDisplay`、`releaseVirtualDisplay`、`releaseVirtualDisplays`；`ShizukuShellGateway` 同步升级 UserService version 与 Bundle 协议，`VirtualDisplayProtocol` 负责识别 `am start` 退出码为 0 但 stdout/stderr 含 Error/Permission Denial 的失败。
+- 这条路径依赖 Android 14+ 的 `VirtualDisplayConfig` 与不同 ROM 的隐藏 API 策略，尚未真机验证；目标在隐藏屏上运行意味着它不出现在主屏，行为需以实测为准。
 
 ## 外部 shell 守护（Shizuku）
 

@@ -1,2 +1,2 @@
-cb89016dc4eaeb0204604e8d68b80179f54d7e35328685ab8eb5392b5a9d7fd6  StayAlive-1.0.0-release.apk
-9d7d2c46b4e45e8276ab2caa26a08a1967d5cd5fc2e2d8e3302d3dd0542e573f  StayAlive-1.0.0-debug.apk
+c83ff27e8bcb7657dd05378fe4cb9ece483d3409e51764d22dad0ebfed789039  StayAlive-1.1.0-release.apk
+ca7ecd7385f6a2e6d67956738aa895a52720163b74c360251fd14aa6d9781c81  StayAlive-1.1.0-debug.apk

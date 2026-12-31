@@ -6,7 +6,7 @@
 
 ## 能做什么
 
-- **首页**：展示已添加应用。当前有用户态进程 → 彩色图标；没有进程 → 黑白图标。每 2 秒刷新。
+- **首页**：展示已添加应用。当前有用户态进程 → 彩色图标；没有进程 → 黑白图标。界面每 2 秒刷新。
 - **应用库**：读取可启动应用（图标、名称、包名、UID），支持搜索；点击加入首页。
 - **开启保活**：点彩色图标，图标外圈出现绿色圆角框并提示；随后通过 Shizuku 执行：
   - `cmd appops set <pkg> RUN_ANY_IN_BACKGROUND allow`
@@ -16,10 +16,13 @@
 - **未运行图标**：默认只弹 Snackbar 提示；可在设置里改为“直接打开应用”。
 - **长按移除**：从首页移除，并取消该应用的保活。
 - **自身保护**：仅在常驻开启时，给「常驻」自己也设置同样的系统级保护。
+- **检测间隔**：守护循环默认每 5 秒检测一次，可在设置中改为 2–300 秒；修改后立即生效。间隔越短越灵敏，也越耗电。
+- **自动拉起开关**：首页每个目标都可单独关闭“连续未运行后自动拉起”。关闭只跳过自动 `am start`，保活记录、绿框和系统级保活设置仍保留；手动点击未运行图标仍按原设置启动。
+- **实验性隐藏虚拟屏**：设置中默认关闭。开启后自动拉起会先尝试把目标启动到 Shizuku shell 的隐藏 VirtualDisplay，失败则回退普通 `am start`。尚未真机验证，可能增加耗电或产生异常显示。
 - **保活模式（全局）**：临时开启（默认）/ 常驻开启，详见下一节。
 - **通知栏**：前台守护通知显示模式和应用数量，带「停止保活」按钮；点击后停止自身守护、停止自身保活、取消全部应用并恢复系统设置。
 - **快捷设置磁贴**：在系统快捷设置中点击磁贴可打开「常驻」首页。
-- **验证状态**：v1.0.0 的 JVM 单元测试、debug/release 云端构建和 APK 签名校验已通过；真机 Shizuku 交互受当前环境无 ADB / Shizuku 限制尚未验证，清单见 `docs/TESTING.md`。
+- **验证状态**：v1.1.0 的 JVM 单元测试、debug/release 云端构建和 APK 签名校验已通过（[run 53015334290](https://github.com/Hrism37/stay-alive/actions/runs/53015334290)）；真机 Shizuku 交互受当前环境无 ADB / Shizuku 限制尚未验证，清单见 `docs/TESTING.md`。
 - **Shizuku 状态**：未安装 / 未运行 / 未授权 / 已连接都有横幅与处理入口；失败会展示命令和原始输出。
 
 ## 保活模式
@@ -54,7 +57,8 @@
 - 系统设置里“强行停止”应用会清掉任务、撤销临时授权并使后台限制重新生效；不要对「常驻」强行停止。
 - 厂商省电、自启动和后台管理可能拦截外部守护脚本、后台启动 Activity 或前台服务；荣耀/华为设备请把「常驻」加入自启动与电池优化白名单，并在多任务中尝试锁定。不同系统版本行为不同，不能保证 100% 存活。
 - 自动拉起依赖 `am start` 和 Shizuku shell，用户当前正在使用其他应用时可能只把「常驻」带到后台或受到后台启动限制；行为以设备实测为准。
-- 编译版本 1.0.0 的核心逻辑有 JVM 单元测试和云端编译；真机 Shizuku 交互仍需按 `docs/TESTING.md` 在设备上逐项确认。
+- 隐藏虚拟屏属于实验路径：依赖 `IDisplayManager` 等隐藏 API，兼容性随 Android/ROM 版本变化；创建或启动失败会回退普通拉起，但虚拟屏上的目标对用户不可见，可能出现黑屏/耗电等设备差异。
+- 编译版本 1.1.0 的核心逻辑有 JVM 单元测试和云端编译；真机 Shizuku 交互与虚拟屏路径仍需按 `docs/TESTING.md` 在设备上逐项确认。
 
 ## 云构建与下载
 
@@ -62,7 +66,7 @@
 
 - 工作流：[`.github/workflows/build.yml`](.github/workflows/build.yml)，推送 `main` 或手动触发。
 - Secrets：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（release 签名）。
-- 构建产物：Actions 的 `app-debug` / `app-release` / `stayalive-apks` artifacts；v1.0.0 的签名包在 [Releases](https://github.com/Hrism37/stay-alive/releases/tag/v1.0.0)（`StayAlive-1.0.0-release.apk`，SHA-256 `cb89016dc4eaeb0204604e8d68b80179f54d7e35328685ab8eb5392b5a9d7fd6`）。
+- 构建产物：Actions 的 `app-debug` / `app-release` / `stayalive-apks` artifacts；v1.1.0 的签名包在 [Releases](https://github.com/Hrism37/stay-alive/releases/tag/v1.1.0)（`StayAlive-1.1.0-release.apk`，SHA-256 `c83ff27e8bcb7657dd05378fe4cb9ece483d3409e51764d22dad0ebfed789039`）。
 - 本地构建说明见 [`docs/BUILD.md`](docs/BUILD.md)。
 
 ## 开发
