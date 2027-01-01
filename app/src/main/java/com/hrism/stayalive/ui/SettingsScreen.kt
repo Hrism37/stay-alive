@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -223,7 +224,7 @@ fun SettingsScreen(
                 SettingsSection(title = "实验性") {
                     SettingsSwitchRow(
                         title = "虚拟屏前台（VirtualDisplay）",
-                        description = "仅 Shizuku 可用时尝试：把目标启动到隐藏虚拟屏，可能让其 Activity 进入 resumed。兼容性未知，可能增加耗电，失败会回退普通拉起；尚未在真机验证。",
+                        description = "仅 Shizuku 可用时尝试：把目标启动到隐藏虚拟屏（不是投屏/镜像，画面不显示）。兼容性未知，可能增加耗电，失败会回退普通拉起；无 root 时仍受厂商后台限制，尚未在荣耀真机验证。",
                         checked = state.virtualDisplayGuard,
                         onCheckedChange = onSetVirtualDisplayGuard,
                     )
@@ -649,6 +650,7 @@ private fun SettingsSwitchRow(
 
 @Composable
 private fun HelpDialog(onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("使用说明") },
@@ -669,10 +671,26 @@ private fun HelpDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    text = "虚拟屏前台是实验功能：用 Shizuku 尝试把目标启动到隐藏虚拟屏，让其 Activity 进入 resumed。它需要较高的系统权限，兼容性未知，可能增加耗电；失败时会回退普通拉起。尚未在真机验证。",
+                    text = "虚拟屏前台是实验功能：用 Shizuku 尝试把目标启动到隐藏虚拟屏，让其 Activity 进入 resumed。它不是屏幕镜像或投屏，目标画面不会显示；它依赖 Shizuku 一直运行，无 root 时没有系统层防冻结或锁屏保活的保证，也不能绕过厂商后台限制。兼容性未知，可能增加耗电；失败时会回退普通拉起。尚未在荣耀真机验证。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = "荣耀 / 华为手动放行（参考 Don't Kill My App）：\n" +
+                        "1. 系统管家 > 设置：关闭智能省电 / 智能调优。\n" +
+                        "2. 设置 > 电池 > 应用启动管理（部分版本在「应用」里）：关闭「全部自动管理」，把本应用、Shizuku 和目标应用设为「手动管理」，打开自启动、关联启动、后台活动。\n" +
+                        "3. 设置里搜「电池优化」，切到所有应用，对上述应用选「不允许 / 不优化」。\n" +
+                        "4. 最近任务里长按应用卡片尝试锁定。\n" +
+                        "菜单名称会随 MagicOS / EMUI 版本变化，以设备实际显示为准。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(
+                    onClick = {
+                        runCatching { uriHandler.openUri("https://dontkillmyapp.com/huawei") }
+                    },
+                ) {
+                    Text("打开 Don't Kill My App 查看厂商设置")
+                }
             }
         },
         confirmButton = {

@@ -69,6 +69,7 @@
 - 创建或启动失败时记录 5 分钟退避，释放该包虚拟屏并回退普通 `am start`；关闭开关、目标移除、全部停止或服务销毁时释放虚拟屏。
 - AIDL `IShellService` 升为 version 2 并新增 `createVirtualDisplay`、`launchOnVirtualDisplay`、`releaseVirtualDisplay`、`releaseVirtualDisplays`；`ShizukuShellGateway` 同步升级 UserService version 与 Bundle 协议，`VirtualDisplayProtocol` 负责识别 `am start` 退出码为 0 但 stdout/stderr 含 Error/Permission Denial 的失败。
 - 这条路径依赖 Android 14+ 的 `VirtualDisplayConfig` 与不同 ROM 的隐藏 API 策略，尚未真机验证；目标在隐藏屏上运行意味着它不出现在主屏，行为需以实测为准。
+- 调研结论（2027-01-01）：隐藏 VirtualDisplay 思路有公开项目印证（[VirtualStage](https://github.com/Linoleic/VirtualStage) 的 Shizuku lite 模式支持虚拟屏 stage / 冷启动，[TriGuard-VScreen](https://github.com/mahirushinna/TriGuard-VScreen) 等也使用同一思路），但 VirtualStage 在无 root 的 lite 模式下明确不提供锁屏保活、防冻结、重拉守护，这些能力要求 Root + LSPosed 注入 `system_server`。因此本功能定位为实验性补充：它不是投屏/屏幕镜像，无 root 时没有系统层防冻结/锁屏保活保证，不能替代荣耀/华为的应用启动管理、电池优化与系统管家设置（参考 [Don't Kill My App](https://dontkillmyapp.com/huawei)），收益必须真机验证。
 
 ## 外部 shell 守护（Shizuku）
 

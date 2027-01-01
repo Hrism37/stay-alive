@@ -93,6 +93,8 @@
 - [x] GitHub Actions v1.1.0 单测、debug/release 构建与 APK 签名校验（run [53015334290](https://github.com/Hrism37/stay-alive/actions/runs/53015334290)）
 - [ ] 真机验证（当前环境无 adb / Shizuku；需记录为未验证）
 - [x] 更新 README / DESIGN / TESTING / PLAN 与发布 v1.1.0
+- [x] 参考 Don't Kill My App 补充荣耀/华为手动放行步骤（系统管家、应用启动管理、电池优化、最近任务锁定），并在 App 使用说明和 README 中注明虚拟屏不是投屏、无 root 时不提供防冻结/锁屏保活
+- [ ] 在荣耀平板 GT Pro 上实测虚拟屏路径（并对照普通 `am start` 比较被系统清理/冻结的频率）
 
 ## 已验证的结果
 
